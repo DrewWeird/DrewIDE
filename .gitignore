@@ -8,3 +8,6 @@
 
 # macOS
 .DS_Store
+
+# npm cache created by the VSCodium build scripts
+/.npm-cache/
