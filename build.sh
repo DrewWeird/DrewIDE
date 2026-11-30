@@ -135,9 +135,15 @@ step "Adding DrewIDE Core extension"
 rm -rf "${APPRES}/extensions/drewide-core"
 cp -R "${ROOT}/extensions/drewide-core" "${APPRES}/extensions/drewide-core"
 
-step "Bundling verified extensions"
+step "Verifying extensions (bundling Azure, pinning the rest for first-launch download)"
 rm -rf "${APPRES}/drewide-bundled"
 "${ROOT}/extensions/fetch.sh" "${APPRES}/drewide-bundled"
+
+# Source maps only help debug the editor itself (VSCodium publishes them separately) — ~300 MB.
+step "Removing source maps"
+MAPS_KB=$(find "${APPRES}" -name '*.map' -type f -print0 | xargs -0 du -ck 2>/dev/null | tail -1 | cut -f1)
+find "${APPRES}" -name '*.map' -type f -delete
+echo "removed $(( ${MAPS_KB:-0} / 1024 )) MB"
 
 step "Signing (ad-hoc, local use)"
 codesign --force --deep --sign - "${APP}"

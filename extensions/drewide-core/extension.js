@@ -4,6 +4,9 @@
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { Readable } = require('stream');
+const { pipeline } = require('stream/promises');
 
 // Written into the user's settings.json once, only for keys the user has not set.
 // (Application-scoped settings can't be contributed as extension defaults.)
@@ -30,10 +33,13 @@ const RECOMMENDED_SETTINGS = {
 	'python.languageServer': 'None',
 };
 
-const STATE_SETTINGS_APPLIED = 'drewide.recommendedSettingsApplied';
+const STATE_SETTINGS_APPLIED = 'drewide.recommendedSettingsHandled'; // keys already applied/skipped
 const STATE_INSTALLED = 'drewide.bundledInstalled'; // ids DrewIDE has installed at least once
 
 let log;
+// Extensions installed in this session: VS Code's extension list only reflects them after a
+// reload (it can still point at a folder the install just replaced), so don't judge them yet.
+const installedThisSession = new Set();
 
 function bundledDir() {
 	return path.join(vscode.env.appRoot, 'drewide-bundled');
@@ -81,9 +87,54 @@ function findBrokenReason(extension) {
 	return undefined;
 }
 
-async function installVsix(item) {
-	const vsix = vscode.Uri.file(path.join(bundledDir(), item.file));
-	await vscode.commands.executeCommand('workbench.extensions.installExtension', vsix);
+async function sha256File(file) {
+	const hash = crypto.createHash('sha256');
+	await pipeline(fs.createReadStream(file), hash);
+	return hash.digest('hex');
+}
+
+/**
+ * Downloads a manifest item's VSIX into the extension's storage folder and checks it against the
+ * SHA-256 recorded at build time (when the package was also checked for its code).
+ */
+async function downloadVerified(context, item) {
+	const dir = path.join(context.globalStorageUri.fsPath, 'downloads');
+	fs.mkdirSync(dir, { recursive: true });
+	const file = path.join(dir, `${item.id}-${item.version}.vsix`);
+	if (fs.existsSync(file) && await sha256File(file) === item.sha256) { return file; }
+
+	const response = await fetch(item.url, { redirect: 'follow' });
+	if (!response.ok || !response.body) {
+		throw new Error(`download failed (HTTP ${response.status}) from ${item.url}`);
+	}
+	const partial = `${file}.part`;
+	await pipeline(Readable.fromWeb(response.body), fs.createWriteStream(partial));
+	const actual = await sha256File(partial);
+	if (actual !== item.sha256) {
+		fs.rmSync(partial, { force: true });
+		throw new Error(`checksum mismatch for ${item.id}@${item.version} (expected ${item.sha256}, got ${actual}) — refusing to install`);
+	}
+	fs.renameSync(partial, file);
+	return file;
+}
+
+/** Installs a manifest item: bundled VSIX from the app, or a verified download. */
+async function installVsix(context, item) {
+	let file;
+	if (item.file) {
+		file = path.join(bundledDir(), item.file);
+		if (item.sha256 && await sha256File(file) !== item.sha256) {
+			throw new Error(`bundled ${item.file} does not match its build-time checksum`);
+		}
+	} else {
+		file = await downloadVerified(context, item);
+	}
+	await vscode.commands.executeCommand('workbench.extensions.installExtension', vscode.Uri.file(file));
+	if (!item.file) { fs.rmSync(file, { force: true }); } // the installed copy is all we need
+}
+
+function describe(item) {
+	return item.size ? `${item.id} (${Math.round(item.size / 1048576)} MB)` : item.id;
 }
 
 /** Installs bundled extensions that are not installed yet (skipping ones the user removed). */
@@ -95,37 +146,51 @@ async function installBundled(context, { force = false } = {}) {
 	if (missing.length === 0) { return 0; }
 
 	let done = 0;
+	const failed = [];
 	await vscode.window.withProgress({
 		location: vscode.ProgressLocation.Notification,
-		title: 'DrewIDE: installing bundled extensions',
+		title: 'DrewIDE: setting up extensions',
 	}, async progress => {
-		for (const item of missing) {
-			progress.report({ message: item.id, increment: 100 / missing.length });
+		for (const [index, item] of missing.entries()) {
+			progress.report({
+				message: `${item.file ? 'installing' : 'downloading'} ${describe(item)} — ${index + 1}/${missing.length}`,
+				increment: 100 / missing.length,
+			});
 			try {
-				await installVsix(item);
+				await installVsix(context, item);
 				installedBefore.add(item.id);
+				installedThisSession.add(item.id);
 				done++;
-				log.info(`Installed ${item.id}@${item.version}`);
+				log.info(`Installed ${item.id}@${item.version}${item.file ? ' (bundled)' : ' (downloaded, checksum ok)'}`);
 			} catch (err) {
+				failed.push(item.id);
 				log.error(`Failed to install ${item.id}: ${err.message || err}`);
 			}
 		}
 	});
 	await context.globalState.update(STATE_INSTALLED, [...installedBefore]);
+	if (failed.length) {
+		const choice = await vscode.window.showWarningMessage(
+			`DrewIDE could not set up ${failed.length} extension${failed.length === 1 ? '' : 's'} ` +
+			`(${failed.join(', ')}). Check your internet connection and retry.`, 'Retry', 'Show Log');
+		if (choice === 'Retry') { return done + await installBundled(context, { force: true }); }
+		if (choice === 'Show Log') { log.show(); }
+	}
 	return done;
 }
 
 /** Reinstalls the bundled known-good version of any bundled extension whose code is missing. */
-async function repairBundled({ interactive = false } = {}) {
+async function repairBundled(context, { interactive = false } = {}) {
 	const repaired = [];
 	for (const item of readManifest()) {
 		const extension = vscode.extensions.getExtension(item.id);
-		if (!extension) { continue; }
+		if (!extension || installedThisSession.has(item.id)) { continue; }
 		const reason = findBrokenReason(extension);
 		if (!reason) { continue; }
-		log.warn(`${item.id}@${extension.packageJSON.version} is broken (${reason}); reinstalling bundled ${item.version}`);
+		log.warn(`${item.id}@${extension.packageJSON.version} is broken (${reason}); reinstalling pinned ${item.version}`);
 		try {
-			await installVsix(item);
+			await installVsix(context, item);
+			installedThisSession.add(item.id);
 			repaired.push(`${item.id} ${extension.packageJSON.version} → ${item.version}`);
 		} catch (err) {
 			log.error(`Repair of ${item.id} failed: ${err.message || err}`);
@@ -141,19 +206,32 @@ async function repairBundled({ interactive = false } = {}) {
 	return repaired.length;
 }
 
+/**
+ * Writes each recommended setting once, unless the user already set it. Settings contributed by
+ * extensions that aren't installed yet (first launch) don't exist yet, so they stay pending and
+ * are applied on a later launch.
+ */
 async function applyRecommendedSettings(context, { force = false } = {}) {
-	if (!force && context.globalState.get(STATE_SETTINGS_APPLIED)) { return; }
+	const handled = new Set(force ? [] : context.globalState.get(STATE_SETTINGS_APPLIED, []));
 	const config = vscode.workspace.getConfiguration();
+	const pending = [];
 	for (const [key, value] of Object.entries(RECOMMENDED_SETTINGS)) {
+		if (handled.has(key)) { continue; }
 		const inspected = config.inspect(key);
-		if (inspected && inspected.globalValue !== undefined) { continue; } // respect the user's choice
-		try {
-			await config.update(key, value, vscode.ConfigurationTarget.Global);
-		} catch (err) {
-			log.warn(`Could not set ${key}: ${err.message || err}`);
-		}
+		if (!inspected || inspected.defaultValue === undefined) { pending.push(key); continue; } // not registered yet
+		if (inspected.globalValue === undefined) {
+			try {
+				await config.update(key, value, vscode.ConfigurationTarget.Global);
+			} catch (err) {
+				log.warn(`Could not set ${key}: ${err.message || err}`);
+				pending.push(key);
+				continue;
+			}
+		} // else: respect the user's own value
+		handled.add(key);
 	}
-	await context.globalState.update(STATE_SETTINGS_APPLIED, true);
+	if (pending.length) { log.info(`Settings pending until their extensions load: ${pending.join(', ')}`); }
+	await context.globalState.update(STATE_SETTINGS_APPLIED, [...handled]);
 }
 
 async function offerReload(count) {
@@ -172,14 +250,14 @@ async function activate(context) {
 		vscode.commands.registerCommand('drewide.installBundledExtensions', async () =>
 			offerReload(await installBundled(context, { force: true }))),
 		vscode.commands.registerCommand('drewide.repairBundledExtensions', async () =>
-			offerReload(await repairBundled({ interactive: true }))),
+			offerReload(await repairBundled(context, { interactive: true }))),
 		vscode.commands.registerCommand('drewide.applyRecommendedSettings', () =>
 			applyRecommendedSettings(context, { force: true })),
 	);
 
 	try {
 		await applyRecommendedSettings(context);
-		const changed = (await installBundled(context)) + (await repairBundled());
+		const changed = (await installBundled(context)) + (await repairBundled(context));
 		await offerReload(changed);
 	} catch (err) {
 		log.error(`Setup failed: ${err.stack || err}`);
@@ -188,4 +266,4 @@ async function activate(context) {
 
 function deactivate() { }
 
-module.exports = { activate, deactivate, findBrokenReason };
+module.exports = { activate, deactivate, findBrokenReason, downloadVerified };

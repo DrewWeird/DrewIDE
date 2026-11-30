@@ -1,36 +1,39 @@
-# DrewIDE bundled extensions — installed on first launch, then managed like normal extensions.
+# DrewIDE extensions — installed on first launch, then managed like normal extensions.
 #
-# Format:  <source>  <publisher.name>  <version>  [target-platform | github-url]
-#   openvsx  -> downloaded from open-vsx.org (target platform optional: darwin-arm64, universal, ...)
-#   github   -> downloaded from the given GitHub release asset URL
+# Format:  <mode>  <source>  <publisher.name>  <version>  [target-platform | github-url]
+#   mode     bundle   -> VSIX shipped inside the app (offline install + known-good repair copy)
+#            download -> fetched on first launch from the URL resolved at build time,
+#                        accepted only if its SHA-256 matches the build-time checksum
+#   source   openvsx  -> open-vsx.org (target platform optional: darwin-arm64, universal, ...)
+#            github   -> the given GitHub release asset URL
 #
-# Every package is checked for its main entry file before it is bundled
-# (Open VSX has shipped empty Azure builds — see extensions/README.md).
+# Every package is downloaded and checked for its code at build time, whatever its mode
+# (Open VSX has shipped empty Azure builds — see README.md).
 
-# --- Azure (App Service only) — Open VSX builds 0.13.1+/0.26.5+ are broken, use GitHub releases
-github   ms-azuretools.vscode-azureresourcegroups  0.13.2  https://github.com/microsoft/vscode-azureresourcegroups/releases/download/v0.13.2/vscode-azureresourcegroups-0.13.2.vsix
-github   ms-azuretools.vscode-azureappservice      0.26.5  https://github.com/microsoft/vscode-azureappservice/releases/download/v0.26.5/vscode-azureappservice-0.26.5.vsix
+# --- Azure (App Service only) — Open VSX builds 0.13.1+/0.26.5+ are broken; bundle GitHub releases
+bundle    github   ms-azuretools.vscode-azureresourcegroups  0.13.2  https://github.com/microsoft/vscode-azureresourcegroups/releases/download/v0.13.2/vscode-azureresourcegroups-0.13.2.vsix
+bundle    github   ms-azuretools.vscode-azureappservice      0.26.5  https://github.com/microsoft/vscode-azureappservice/releases/download/v0.26.5/vscode-azureappservice-0.26.5.vsix
 
 # --- C# / .NET / EF Core
-openvsx  muhammad-sammy.csharp                     2.160.9-g01198ecc1f  darwin-arm64
-openvsx  ms-dotnettools.vscode-dotnet-runtime      3.2.0
+download  openvsx  muhammad-sammy.csharp                     2.160.9-g01198ecc1f  darwin-arm64
+download  openvsx  ms-dotnettools.vscode-dotnet-runtime      3.2.0
 
 # --- Databases: MSSQL + MySQL
-openvsx  ms-mssql.mssql                            1.48.0   darwin-arm64
-openvsx  mtxr.sqltools                             0.28.6
-openvsx  mtxr.sqltools-driver-mysql                0.6.7
+download  openvsx  ms-mssql.mssql                            1.48.0   darwin-arm64
+download  openvsx  mtxr.sqltools                             0.28.6
+download  openvsx  mtxr.sqltools-driver-mysql                0.6.7
 
 # --- React / TypeScript
-openvsx  dbaeumer.vscode-eslint                    3.0.34
-openvsx  esbenp.prettier-vscode                    12.4.0
+download  openvsx  dbaeumer.vscode-eslint                    3.0.34
+download  openvsx  esbenp.prettier-vscode                    12.4.0
 
 # --- Python / PySide / PyQt
-openvsx  ms-python.python                          2026.10.0
-openvsx  ms-python.debugpy                         2026.6.0  darwin-arm64
-openvsx  ms-python.vscode-python-envs              1.44.0    darwin-arm64
-openvsx  detachhead.basedpyright                   1.40.2
-openvsx  theqtcompany.qt-core                      1.16.0
-openvsx  theqtcompany.qt-python                    1.16.0
+download  openvsx  ms-python.python                          2026.10.0
+download  openvsx  ms-python.debugpy                         2026.6.0  darwin-arm64
+download  openvsx  ms-python.vscode-python-envs              1.44.0    darwin-arm64
+download  openvsx  detachhead.basedpyright                   1.40.2
+download  openvsx  theqtcompany.qt-core                      1.16.0
+download  openvsx  theqtcompany.qt-python                    1.16.0
 
 # --- AI
-openvsx  anthropic.claude-code                     2.1.332  darwin-arm64
+download  openvsx  anthropic.claude-code                     2.1.332  darwin-arm64

@@ -30,8 +30,8 @@ Homebrew is fine), `jq`, `rustup` and `git-lfs` (`brew install rustup git-lfs`).
 | `Branding/DrewIDE/` | Brand kit (icons, artwork, guide). The build generates the `.icns`, `.ico` and PNGs it needs |
 | `Branding/workbench/` | Empty-editor watermarks (light/dark/high-contrast) from the simplified `</>` glyph |
 | `patches/*.patch` | DrewIDE patches to VS Code source, applied after VSCodium's |
-| `extensions/bundle.txt` | Pinned extensions installed on first launch |
-| `extensions/fetch.sh` | Downloads + **verifies** bundled extensions (rejects packages missing their code) |
+| `extensions/bundle.txt` | Pinned extensions installed on first launch — `bundle` (shipped in the app) or `download` |
+| `extensions/fetch.sh` | Downloads + **verifies** every extension at build time (rejects packages missing their code); bundles the `bundle` ones and records URL + SHA-256 for the rest |
 | `extensions/drewide-core/` | Built-in extension: Sakura Noir theme, recommended settings, first-run install, self-repair |
 | `work/`, `dist/` | Build output (safe to delete) |
 
@@ -47,6 +47,9 @@ Homebrew is fine), `jq`, `rustup` and `git-lfs` (`brew install rustup git-lfs`).
 - **Azure extensions come from Microsoft's GitHub releases.** Open VSX's builds of Azure Resources
   (0.12.7, 0.13.1–0.13.3) and Azure App Service (0.26.5 on Open VSX, 0.27.0) are missing
   `dist/extension.bundle` and fail to activate (`command 'azureTenantsView.addAccount' not found`).
+- **Small app, verified downloads:** only the Azure extensions (8.5 MB) ship inside the app. The other
+  14 are downloaded on first launch from the exact URL checked at build time and installed only if
+  their SHA-256 matches. Source maps are stripped (~300 MB). App size ≈ VSCodium's (~620 MB).
 - **Self-repair:** on every launch DrewIDE Core checks each bundled extension still has its code and
   reinstalls the known-good bundled version if an update broke it. Commands:
   *DrewIDE: Repair Bundled Extensions*, *Install Bundled Extensions*, *Apply Recommended Settings*.

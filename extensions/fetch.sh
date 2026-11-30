@@ -78,11 +78,13 @@ fi
 mkdir -p "${OUT}"
 
 count=0
+bundled=0
 manifest=()
-while read -r source id ver extra; do
-  [[ -z "${source}" || "${source}" == \#* ]] && continue
+while read -r mode source id ver extra; do
+  [[ -z "${mode}" || "${mode}" == \#* ]] && continue
+  [[ "${mode}" == "bundle" || "${mode}" == "download" ]] || fail "unknown mode '${mode}' for ${id} (bundle|download)"
   vsix="${CACHE}/${id}-${ver}${extra:+-$(basename "${extra}" .vsix)}.vsix"
-  if [[ ! -s "${vsix}" ]]; then
+  if [[ ! -s "${vsix}" || ! -s "${vsix}.url" ]]; then
     case "${source}" in
       openvsx) url=$(openvsx_url "${id%%.*}" "${id#*.}" "${ver}" "${extra}") ;;
       github)  url="${extra}" ;;
@@ -91,14 +93,24 @@ while read -r source id ver extra; do
     echo "  downloading ${id}@${ver}"
     curl -sfL -o "${vsix}.part" "${url}" || fail "download failed: ${url}"
     mv "${vsix}.part" "${vsix}"
+    echo "${url}" > "${vsix}.url"
   fi
+  url=$(cat "${vsix}.url")
   verify_vsix "${vsix}" "${id}" "${ver}"
-  cp "${vsix}" "${OUT}/${id}-${ver}.vsix"
-  manifest+=("$(jq -nc --arg id "${id}" --arg version "${ver}" --arg file "${id}-${ver}.vsix" '{id:$id, version:$version, file:$file}')")
-  echo "  ok  ${id}@${ver}"
+  sha=$(shasum -a 256 "${vsix}" | cut -d' ' -f1)
+  if [[ "${mode}" == "bundle" ]]; then
+    cp "${vsix}" "${OUT}/${id}-${ver}.vsix"
+    bundled=$((bundled + 1))
+    manifest+=("$(jq -nc --arg id "${id}" --arg version "${ver}" --arg file "${id}-${ver}.vsix" --arg sha256 "${sha}" \
+      '{id:$id, version:$version, file:$file, sha256:$sha256}')")
+  else
+    manifest+=("$(jq -nc --arg id "${id}" --arg version "${ver}" --arg url "${url}" --arg sha256 "${sha}" \
+      --argjson size "$(stat -f %z "${vsix}")" '{id:$id, version:$version, url:$url, sha256:$sha256, size:$size}')")
+  fi
+  printf '  ok  %-8s %s@%s\n' "${mode}" "${id}" "${ver}"
   count=$((count + 1))
 done < "${HERE}/bundle.txt"
 
 # Manifest read by the DrewIDE Core extension on first launch / repair.
 printf '%s\n' "${manifest[@]}" | jq -s . > "${OUT}/manifest.json"
-echo "${count} extensions verified -> ${OUT}"
+echo "${count} extensions verified (${bundled} bundled, $((count - bundled)) download on first launch) -> ${OUT}"
