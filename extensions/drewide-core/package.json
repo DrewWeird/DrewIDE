@@ -1,0 +1,28 @@
+{
+  "name": "drewide-core",
+  "displayName": "DrewIDE Core",
+  "description": "Sakura Noir theme, privacy-first defaults, bundled extension setup and self-repair for DrewIDE.",
+  "version": "1.0.0",
+  "publisher": "drewide",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "engines": { "vscode": "^1.100.0" },
+  "categories": ["Themes", "Other"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "themes": [
+      {
+        "id": "Sakura Noir",
+        "label": "Sakura Noir",
+        "uiTheme": "vs-dark",
+        "path": "./themes/sakura-noir-color-theme.json"
+      }
+    ],
+    "commands": [
+      { "command": "drewide.installBundledExtensions", "title": "Install Bundled Extensions", "category": "DrewIDE" },
+      { "command": "drewide.repairBundledExtensions", "title": "Repair Bundled Extensions", "category": "DrewIDE" },
+      { "command": "drewide.applyRecommendedSettings", "title": "Apply Recommended Settings", "category": "DrewIDE" }
+    ]
+  }
+}

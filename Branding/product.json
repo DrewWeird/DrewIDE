@@ -1,0 +1,36 @@
+{
+  "nameShort": "DrewIDE",
+  "nameLong": "DrewIDE",
+  "applicationName": "drewide",
+  "dataFolderName": ".drewide",
+  "linuxIconName": "drewide",
+  "urlProtocol": "drewide",
+  "serverApplicationName": "drewide-server",
+  "serverDataFolderName": ".drewide-server",
+  "tunnelApplicationName": "drewide-tunnel",
+  "darwinBundleIdentifier": "com.drewide.app",
+
+  "win32AppUserModelId": "DrewIDE.DrewIDE",
+  "win32DirName": "DrewIDE",
+  "win32MutexName": "drewide",
+  "win32NameVersion": "DrewIDE",
+  "win32RegValueName": "DrewIDE",
+  "win32ShellNameShort": "DrewIDE",
+  "win32AppId": "{{E1ECAA82-3485-49C7-B307-5F2333F078A9}",
+  "win32x64AppId": "{{26AA731C-E695-4B59-93DB-0FB433E87140}",
+  "win32arm64AppId": "{{BAC9A65A-2BB8-4185-B358-2000422ACEE5}",
+  "win32UserAppId": "{{59F8EA99-27DF-43D7-9972-6D2F2430D318}",
+  "win32x64UserAppId": "{{8A616773-96FE-46B9-96DD-9C7590C3E119}",
+  "win32arm64UserAppId": "{{741F49B5-EAD1-4A8C-95A4-7678F260D699}",
+  "win32TunnelServiceMutex": "drewide-tunnelservice",
+  "win32TunnelMutex": "drewide-tunnel",
+  "win32ContextMenu": {
+    "x64": { "clsid": "D41E17E9-D2E2-4057-BB22-E2F764577A49" },
+    "arm64": { "clsid": "1C18A6DF-A07F-47BE-B343-05790876A325" }
+  },
+
+  "reportIssueUrl": "",
+  "licenseUrl": "https://github.com/VSCodium/vscodium/blob/master/LICENSE",
+  "updateUrl": "",
+  "downloadUrl": ""
+}

@@ -1,0 +1,72 @@
+diff --git a/extensions/microsoft-authentication/package.json b/extensions/microsoft-authentication/package.json
+index dea54cd..d0f4a03 100644
+--- a/extensions/microsoft-authentication/package.json
++++ b/extensions/microsoft-authentication/package.json
+@@ -125,6 +125,11 @@
+             "tags": [
+               "onExP"
+             ]
++          },
++          "microsoft-authentication.preferDeviceCode": {
++            "type": "boolean",
++            "default": true,
++            "markdownDescription": "%microsoft-authentication.preferDeviceCode.description%"
+           }
+         }
+       }
+diff --git a/extensions/microsoft-authentication/package.nls.json b/extensions/microsoft-authentication/package.nls.json
+index 4fcd2d2..78d51e8 100644
+--- a/extensions/microsoft-authentication/package.nls.json
++++ b/extensions/microsoft-authentication/package.nls.json
+@@ -6,6 +6,7 @@
+ 	"microsoft-authentication.implementation.description": "The authentication implementation to use for signing in with a Microsoft account.",
+ 	"microsoft-authentication.implementation.enumDescriptions.msal": "Use the Microsoft Authentication Library (MSAL) to sign in with a Microsoft account.",
+ 	"microsoft-authentication.implementation.enumDescriptions.msal-no-broker": "Use the Microsoft Authentication Library (MSAL) to sign in with a Microsoft account using a browser. This is useful if you are having issues with the native broker.",
++	"microsoft-authentication.preferDeviceCode.description": "Sign in to Microsoft with a device code (enter a short code at microsoft.com/devicelogin) before trying the browser redirect. The browser flow is still offered as a fallback.",
+ 	"microsoft-sovereign-cloud.environment.description": {
+ 		"message": "The Sovereign Cloud to use for authentication. If you select `custom`, you must also set the `#microsoft-sovereign-cloud.customEnvironment#` setting.",
+ 		"comment": [
+diff --git a/extensions/microsoft-authentication/src/node/flows.ts b/extensions/microsoft-authentication/src/node/flows.ts
+index 6aa4988..e915648 100644
+--- a/extensions/microsoft-authentication/src/node/flows.ts
++++ b/extensions/microsoft-authentication/src/node/flows.ts
+@@ -4,7 +4,7 @@
+  *--------------------------------------------------------------------------------------------*/
+ 
+ import { AuthenticationResult } from '@azure/msal-node';
+-import { Uri, LogOutputChannel, env } from 'vscode';
++import { Uri, LogOutputChannel, env, workspace } from 'vscode';
+ import { ICachedPublicClientApplication } from '../common/publicClientCache';
+ import { UriHandlerLoopbackClient } from '../common/loopbackClientAndOpener';
+ import { UriEventHandler } from '../UriEventHandler';
+@@ -143,10 +143,15 @@ export interface IMsalFlowQuery {
+ 	supportedClient: boolean;
+ 	isBrokerSupported: boolean;
+ 	isPortableMode: boolean;
++	/**
++	 * DrewIDE: try the device code flow before the browser/loopback flows.
++	 * Defaults to the `microsoft-authentication.preferDeviceCode` setting.
++	 */
++	preferDeviceCode?: boolean;
+ }
+ 
+ export function getMsalFlows(query: IMsalFlowQuery): IMsalFlow[] {
+-	const flows = [];
++	const flows: IMsalFlow[] = [];
+ 	for (const flow of allFlows) {
+ 		let useFlow: boolean = true;
+ 		if (query.extensionHost === ExtensionHost.Remote) {
+@@ -159,5 +164,13 @@ export function getMsalFlows(query: IMsalFlowQuery): IMsalFlow[] {
+ 			flows.push(flow);
+ 		}
+ 	}
++	const preferDeviceCode = query.preferDeviceCode
++		?? workspace.getConfiguration('microsoft-authentication').get<boolean>('preferDeviceCode', true);
++	if (preferDeviceCode) {
++		const index = flows.findIndex(flow => flow instanceof DeviceCodeFlow);
++		if (index > 0) {
++			flows.unshift(...flows.splice(index, 1));
++		}
++	}
+ 	return flows;
+ }

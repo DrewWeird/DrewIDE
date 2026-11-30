@@ -1,0 +1,10 @@
+# Build output
+/work/
+/dist/
+/build.log
+
+# Downloaded extension packages (re-fetched and verified by extensions/fetch.sh)
+/extensions/.cache/
+
+# macOS
+.DS_Store
