@@ -108,7 +108,10 @@ if [[ "${MODE}" != "post-only" ]]; then
       [[ -d vscode && -f dev/build.env ]] || { echo "no previous source in work/vscode; run a full build" >&2; exit 1; }
       . dev/build.env
       export MS_TAG MS_COMMIT RELEASE_VERSION BUILD_SOURCEVERSION
-      ( cd vscode && git add . && git reset -q --hard HEAD && rm -rf .build out* )
+      # Reset patched sources, and remove leftovers VSCodium's scripts don't expect to exist
+      # (build_cli.sh does a plain `mkdir openssl`).
+      ( cd vscode && git add . && git reset -q --hard HEAD && rm -rf .build out* \
+          cli/openssl cli/vscode-openssl-prebuilt-*.tgz )
     else
       rm -rf vscode VSCode-*
       . get_repo.sh
