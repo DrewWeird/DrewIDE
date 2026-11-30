@@ -28,6 +28,7 @@ Homebrew is fine), `jq`, `rustup` and `git-lfs` (`brew install rustup git-lfs`).
 | `upstream-vscodium/` | VSCodium build scripts (git submodule pinned to a commit — **not edited**) |
 | `Branding/product.json` | DrewIDE identity, merged over VSCodium's `product.json` |
 | `Branding/DrewIDE/` | Brand kit (icons, artwork, guide). The build generates the `.icns`, `.ico` and PNGs it needs |
+| `Branding/workbench/` | Empty-editor watermarks (light/dark/high-contrast) from the simplified `</>` glyph |
 | `patches/*.patch` | DrewIDE patches to VS Code source, applied after VSCodium's |
 | `extensions/bundle.txt` | Pinned extensions installed on first launch |
 | `extensions/fetch.sh` | Downloads + **verifies** bundled extensions (rejects packages missing their code) |

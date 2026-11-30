@@ -76,6 +76,13 @@ if [[ "${MODE}" != "post-only" ]]; then
   cp "${BRAND}/App/DrewIDE-512.png" "${RES}/server/code-512.png"
   sips -z 192 192 "${BRAND}/App/DrewIDE-512.png" --out "${RES}/server/code-192.png" >/dev/null
 
+  # In-app logos: Welcome tab / title bar / update tooltip use code-icon.svg (the approved app
+  # symbol, embedded unaltered); the empty-editor watermark uses the simplified </> glyph.
+  WB="${WORK}/src/stable/src/vs/workbench/browser"
+  printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><image width="256" height="256" href="data:image/png;base64,%s"/></svg>\n' \
+    "$(base64 -i "${BRAND}/App/DrewIDE-256.png")" > "${WB}/media/code-icon.svg"
+  cp "${ROOT}"/Branding/workbench/letterpress-*.svg "${WB}/parts/editor/media/"
+
   step "Adding DrewIDE patches"
   mkdir -p "${WORK}/patches/user"
   cp "${ROOT}"/patches/*.patch "${WORK}/patches/user/"
