@@ -5,7 +5,10 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-APP="${HERE}/DrewIDE/App"
+# App-rounded/ = the approved App/ icons with transparent corners (approved 2026-12-01), made by
+# Branding/tools/round-corners.swift: artwork inside the rounded square is unchanged; outside it
+# the black background is made transparent while the pink glow is kept.
+APP="${HERE}/DrewIDE/App-rounded"
 OUT="${HERE}/generated"
 [[ "$(uname)" == "Darwin" ]] || { echo "make-assets.sh needs macOS" >&2; exit 1; }
 
@@ -49,9 +52,8 @@ echo "Windows: installer wizard images (24-bit BMP, 7 DPI scales each)"
 swiftc -O -o "${TMP}/render-bmp" "${HERE}/tools/render-bmp.swift"
 # <scale> <big w> <big h> <small w> <small h>  — sizes match VS Code's Inno Setup assets
 while read -r scale bw bh sw sh; do
-  # Side panel: app symbol slightly above centre. Pure black, not Midnight Black, because the
-  # approved icon PNGs have an opaque black (not transparent) background that must blend in.
-  "${TMP}/render-bmp" "${APP}/DrewIDE.png" "${RES}/win32/inno-big-${scale}.bmp"   "${bw}" "${bh}" "#000000" 0.78 0.08
+  # Side panel: app symbol on Midnight Black, slightly above centre.
+  "${TMP}/render-bmp" "${APP}/DrewIDE.png" "${RES}/win32/inno-big-${scale}.bmp"   "${bw}" "${bh}" "${MIDNIGHT}" 0.78 0.08
   # Header image: app symbol on the wizard's white header.
   "${TMP}/render-bmp" "${APP}/DrewIDE.png" "${RES}/win32/inno-small-${scale}.bmp" "${sw}" "${sh}" "#FFFFFF" 0.92
 done <<'SIZES'

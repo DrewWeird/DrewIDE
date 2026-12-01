@@ -65,7 +65,8 @@ shows *Windows protected your PC* the first time: **More info → Run anyway**.
 | `build.sh` | Stages VSCodium into `work/`, applies the DrewIDE layer, runs VSCodium's build, packages the app (and on Windows the installer) into `dist/` |
 | `upstream-vscodium/` | VSCodium build scripts (git submodule pinned to a commit — **not edited**) |
 | `Branding/product.json` | DrewIDE identity, merged over VSCodium's `product.json` |
-| `Branding/DrewIDE/` | Brand kit (icons, artwork, guide) — the source for everything in `Branding/generated/` |
+| `Branding/DrewIDE/` | Brand kit (icons, artwork, guide). `App/` holds the original icons (opaque black square corners) |
+| `Branding/DrewIDE/App-rounded/` | The approved icon set with transparent corners — the source for `Branding/generated/`. Made from `App/DrewIDE.png` by `Branding/tools/round-corners.swift` (artwork inside the rounded square unchanged; outside, black becomes transparent and the pink glow is kept) |
 | `Branding/make-assets.sh` | **macOS only.** Regenerates `Branding/generated/` (`.icns`, `.ico`, Start tiles, installer BMPs, Welcome icon, watermarks). Run it after changing the brand kit and commit the result |
 | `Branding/generated/` | Committed output of `make-assets.sh`, laid out like VSCodium's `src/stable/` overlay — builds on any OS just copy it |
 | `Branding/workbench/` | Empty-editor watermarks (light/dark/high-contrast) from the simplified `</>` glyph |
