@@ -1,0 +1,11 @@
+# Bash scripts, patches and JSON must keep LF line endings on Windows checkouts too:
+# Git for Windows converts to CRLF by default, which breaks bash ($'\r': command not found)
+# and `git apply`.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.bmp binary
+*.pdf binary
+*.vsix binary

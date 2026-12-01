@@ -10,28 +10,69 @@ Python + PySide/PyQt · Claude Code (no Copilot).
 
 ## Build
 
+The same commands work on macOS (Terminal) and Windows (**Git Bash**). Build on the OS you want
+the app for.
+
 ```sh
 git clone --recursive https://github.com/DrewWeird/DrewIDE.git   # VSCodium is a submodule
+cd DrewIDE
 ./build.sh                # full build: fetch VS Code source, patch, compile, package
 ./build.sh --skip-source  # rebuild from the already-downloaded source (faster)
-./build.sh --post-only    # only redo packaging (extensions, signing, dist/)
+./build.sh --post-only    # only redo packaging (extensions, installer/signing, dist/)
 ```
 
-Output: `dist/DrewIDE.app`. Requirements: Xcode, Node 24, Python 3.11+ (`python3.13` from
-Homebrew is fine), `jq`, `rustup` and `git-lfs` (`brew install rustup git-lfs`).
+Already cloned without `--recursive`? Run `git submodule update --init`.
+
+| | macOS | Windows |
+|---|---|---|
+| Output | `dist/DrewIDE.app` | `dist/DrewIDE-UserSetup-<arch>-<version>.exe` (per-user installer, no admin) and the unpacked app in `dist/DrewIDE-win32-<arch>/` |
+| Installs to | wherever you put the app (e.g. `/Applications`) | `%LOCALAPPDATA%\Programs\DrewIDE` |
+| Settings & extensions | `~/.drewide` | `%USERPROFILE%\.drewide` |
+
+### macOS requirements
+
+Xcode, Node 24, Python 3.11+ (`python3.13` from Homebrew is fine), `jq`, `rustup`, `git-lfs`:
+`brew install python@3.13 jq rustup git-lfs`.
+
+### Windows requirements
+
+Run in **PowerShell**, then open a new **Git Bash** window for the build:
+
+```powershell
+winget install --id Git.Git -e                # Git Bash (includes git-lfs)
+winget install --id CoreyButler.NVMforWindows -e
+nvm install 24.18.0; nvm use 24.18.0          # Node version from upstream-vscodium/.nvmrc
+winget install --id Python.Python.3.11 -e
+winget install --id jqlang.jq -e
+winget install --id Rustlang.Rustup -e
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e
+git config --global core.longpaths true       # node_modules paths exceed 260 characters
+```
+
+Then open **Visual Studio Installer → Build Tools 2022 → Modify** and select the
+**Desktop development with C++** workload plus, under *Individual components*,
+**MSVC v143 – VS 2022 C++ x64/x86 Spectre-mitigated libs (Latest)** (on Windows on ARM, also the
+ARM64 Spectre libs). VS Code's native modules and the Rust CLI need them.
+
+Tips: clone to a short path such as `C:\src\DrewIDE`, and expect the first build to take longer
+than on macOS (Windows Defender scans `node_modules`). The installer is unsigned, so SmartScreen
+shows *Windows protected your PC* the first time: **More info → Run anyway**.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `build.sh` | Stages VSCodium into `work/`, applies the DrewIDE layer, runs VSCodium's build, packages `dist/DrewIDE.app` |
+| `build.sh` | Stages VSCodium into `work/`, applies the DrewIDE layer, runs VSCodium's build, packages the app (and on Windows the installer) into `dist/` |
 | `upstream-vscodium/` | VSCodium build scripts (git submodule pinned to a commit — **not edited**) |
 | `Branding/product.json` | DrewIDE identity, merged over VSCodium's `product.json` |
-| `Branding/DrewIDE/` | Brand kit (icons, artwork, guide). The build generates the `.icns`, `.ico` and PNGs it needs |
+| `Branding/DrewIDE/` | Brand kit (icons, artwork, guide) — the source for everything in `Branding/generated/` |
+| `Branding/make-assets.sh` | **macOS only.** Regenerates `Branding/generated/` (`.icns`, `.ico`, Start tiles, installer BMPs, Welcome icon, watermarks). Run it after changing the brand kit and commit the result |
+| `Branding/generated/` | Committed output of `make-assets.sh`, laid out like VSCodium's `src/stable/` overlay — builds on any OS just copy it |
 | `Branding/workbench/` | Empty-editor watermarks (light/dark/high-contrast) from the simplified `</>` glyph |
 | `patches/*.patch` | DrewIDE patches to VS Code source, applied after VSCodium's |
 | `extensions/bundle.txt` | Pinned extensions installed on first launch — `bundle` (shipped in the app) or `download` |
-| `extensions/fetch.sh` | Downloads + **verifies** every extension at build time (rejects packages missing their code); bundles the `bundle` ones and records URL + SHA-256 for the rest |
+| `extensions/fetch.sh` | Downloads + **verifies** every extension at build time for the build machine's platform (rejects packages missing their code or built for another OS); bundles the `bundle` ones and records URL + SHA-256 for the rest |
+| `extensions/vsix.py` | The portable package checks `fetch.sh` uses (zip contents, platform, checksum) |
 | `extensions/drewide-core/` | Built-in extension: Sakura Noir theme, recommended settings, first-run install, self-repair |
 | `work/`, `dist/` | Build output (safe to delete) |
 
@@ -69,8 +110,10 @@ To bump an extension, edit its version in `extensions/bundle.txt`; `fetch.sh` re
 ## Fonts
 
 The brand guide uses **JetBrains Mono** (code, terminal) and **Inter** (interface, via VSCodium's
-`workbench.experimental.fontFamily`). Install them: `brew install --cask font-jetbrains-mono font-inter`.
-Both fall back to macOS system fonts if missing.
+`workbench.experimental.fontFamily`). macOS: `brew install --cask font-jetbrains-mono font-inter`.
+Windows: install both from [jetbrains.com/lp/mono](https://www.jetbrains.com/lp/mono/) and
+[rsms.me/inter](https://rsms.me/inter/) (right-click the font files → *Install for all users*).
+Both fall back to system fonts if missing.
 
 ## Licensing
 

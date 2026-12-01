@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# DrewIDE build — VSCodium build scripts + the DrewIDE layer.
+# DrewIDE build — VSCodium build scripts + the DrewIDE layer. Runs on macOS and on Windows (Git Bash).
 #
 #   ./build.sh               full build (fetch VS Code source, patch, compile, package)
 #   ./build.sh --skip-source rebuild using the already-downloaded VS Code source in work/vscode
-#   ./build.sh --post-only   only redo the DrewIDE packaging step (extensions, signing, dist/)
+#   ./build.sh --post-only   only redo the DrewIDE packaging step (extensions, installer/signing, dist/)
 #
-# Output: dist/DrewIDE.app
+# Output:  macOS    dist/DrewIDE.app
+#          Windows  dist/DrewIDE-UserSetup-<arch>-<version>.exe  (+ dist/DrewIDE-win32-<arch>/ unpacked)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 UPSTREAM="${ROOT}/upstream-vscodium"
 WORK="${ROOT}/work"
 DIST="${ROOT}/dist"
-BRAND="${ROOT}/Branding/DrewIDE"
 
 MODE="full"
 case "${1:-}" in
@@ -25,63 +25,70 @@ esac
 step() { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
+# --- platform ---------------------------------------------------------------------------------
+case "$(uname -s)" in
+  Darwin) OS_NAME="osx" ;;
+  MINGW*|MSYS*|CYGWIN*) OS_NAME="windows" ;;
+  *) fail "unsupported OS $(uname -s) — DrewIDE builds on macOS and Windows (Git Bash)" ;;
+esac
 case "$(uname -m)" in
   arm64|aarch64) VSCODE_ARCH="arm64" ;;
   *) VSCODE_ARCH="x64" ;;
 esac
-APP="${WORK}/VSCode-darwin-${VSCODE_ARCH}/DrewIDE.app"
+# Git Bash on Windows-on-ARM runs x64-emulated and reports x86_64; trust Windows instead.
+if [[ "${OS_NAME}" == "windows" && "${PROCESSOR_ARCHITECTURE:-}${PROCESSOR_ARCHITEW6432:-}" == *ARM64* ]]; then
+  VSCODE_ARCH="arm64"
+fi
+
+if [[ "${OS_NAME}" == "osx" ]]; then
+  APP="${WORK}/VSCode-darwin-${VSCODE_ARCH}/DrewIDE.app"
+else
+  APP="${WORK}/VSCode-win32-${VSCODE_ARCH}"
+fi
+
+# Portable in-place sed (BSD sed on macOS, GNU sed in Git Bash).
+sed_inplace() { local expr="$1" file="$2"; sed -E "${expr}" "${file}" > "${file}.tmp" && mv "${file}.tmp" "${file}"; }
 
 # --- toolchain -------------------------------------------------------------------------------
-step "Checking toolchain"
-export PATH="/opt/homebrew/opt/rustup/bin:${HOME}/.cargo/bin:${PATH}"
-PY="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || true)"
-[[ -n "${PY}" ]] || fail "Python 3.11+ not found (brew install python@3.13)"
-export PYTHON="${PY}" npm_config_python="${PY}"
-for tool in node npm jq git git-lfs cargo rustup xcodebuild; do
-  command -v "${tool}" >/dev/null || fail "missing tool: ${tool}"
+step "Checking toolchain (${OS_NAME} ${VSCODE_ARCH})"
+export PATH="${HOME}/.cargo/bin:${PATH}"
+[[ "${OS_NAME}" == "osx" ]] && export PATH="/opt/homebrew/opt/rustup/bin:${PATH}"
+PY=""
+for candidate in python3.13 python3.12 python3.11 python3 python; do
+  if command -v "${candidate}" >/dev/null && "${candidate}" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+    PY="$(command -v "${candidate}")"; break
+  fi
 done
-echo "node $(node --version) | $(${PY} --version) | $(cargo --version) | arch ${VSCODE_ARCH}"
+[[ -n "${PY}" ]] || fail "Python 3.11+ not found (macOS: brew install python@3.13 | Windows: winget install Python.Python.3.11)"
+export PYTHON="${PY}" npm_config_python="${PY}"
+tools=(node npm jq git git-lfs cargo rustup tar curl)
+[[ "${OS_NAME}" == "osx" ]] && tools+=(xcodebuild iconutil codesign ditto)
+for tool in "${tools[@]}"; do
+  command -v "${tool}" >/dev/null || fail "missing tool: ${tool} (see README.md → Build)"
+done
+[[ -f "${UPSTREAM}/build.sh" ]] || fail "upstream-vscodium is empty — run: git submodule update --init"
+echo "node $(node --version) | $("${PY}" --version) | $(cargo --version)"
 
 # --- 1. stage VSCodium scripts + DrewIDE overlay ---------------------------------------------
 if [[ "${MODE}" != "post-only" ]]; then
   step "Staging VSCodium $(git -C "${UPSTREAM}" rev-parse --short HEAD) into work/"
-  mkdir -p "${WORK}"
-  rsync -a --delete \
-    --exclude '/vscode/' --exclude '/VSCode-*/' --exclude '/.git/' --exclude '/dev/build.env' \
-    "${UPSTREAM}/" "${WORK}/"
+  mkdir -p "${WORK}/dev"
+  # Keep the downloaded source (vscode/), previous build output and dev/build.env; replace the rest.
+  find "${WORK}" -mindepth 1 -maxdepth 1 ! -name vscode ! -name 'VSCode-*' ! -name dev -exec rm -rf {} +
+  find "${WORK}/dev" -mindepth 1 -maxdepth 1 ! -name build.env -exec rm -rf {} +
+  # git archive gives the committed files with LF line endings on every OS (no rsync on Windows).
+  git -C "${UPSTREAM}" -c core.autocrlf=false archive --format=tar HEAD | tar -xf - -C "${WORK}"
 
   step "Applying DrewIDE branding"
   # product.json: VSCodium merges this over VS Code's (prepare_vscode.sh), so DrewIDE values win.
   jq -s '.[0] * .[1]' "${UPSTREAM}/product.json" "${ROOT}/Branding/product.json" > "${WORK}/product.json"
 
-  # Strings VSCodium hardcodes outside product.json (copyright/company, web manifest).
-  sed -i '' -E '/(replace |resources\/server\/manifest)/ s/VSCodium/DrewIDE/g' "${WORK}/prepare_vscode.sh"
+  # Strings VSCodium hardcodes outside product.json (copyright/company, web manifest, installer).
+  sed_inplace '/(replace |resources\/server\/manifest|code\.iss)/ s/VSCodium/DrewIDE/g' "${WORK}/prepare_vscode.sh"
 
-  # Icons. Rebuild the .icns from the PNG set so every Finder/menu size is present.
-  RES="${WORK}/src/stable/resources"
-  ICONSET="$(mktemp -d)/DrewIDE.iconset"
-  mkdir -p "${ICONSET}"
-  for s in 16 32 128 256 512; do
-    cp "${BRAND}/App/DrewIDE-${s}.png" "${ICONSET}/icon_${s}x${s}.png"
-  done
-  cp "${BRAND}/App/DrewIDE-32.png"  "${ICONSET}/icon_16x16@2x.png"
-  cp "${BRAND}/App/DrewIDE-64.png"  "${ICONSET}/icon_32x32@2x.png"
-  cp "${BRAND}/App/DrewIDE-256.png" "${ICONSET}/icon_128x128@2x.png"
-  cp "${BRAND}/App/DrewIDE-512.png" "${ICONSET}/icon_256x256@2x.png"
-  cp "${BRAND}/App/DrewIDE.png"     "${ICONSET}/icon_512x512@2x.png"
-  iconutil -c icns -o "${RES}/darwin/code.icns" "${ICONSET}"
-  cp "${BRAND}/App/DrewIDE.ico"     "${RES}/win32/code.ico"
-  cp "${BRAND}/App/DrewIDE.ico"     "${RES}/server/favicon.ico"
-  cp "${BRAND}/App/DrewIDE-512.png" "${RES}/linux/code.png"
-  cp "${BRAND}/App/DrewIDE-512.png" "${RES}/server/code-512.png"
-  sips -z 192 192 "${BRAND}/App/DrewIDE-512.png" --out "${RES}/server/code-192.png" >/dev/null
-
-  # In-app logos: Welcome tab / title bar / update tooltip use code-icon.svg (the approved app
-  # symbol, embedded unaltered); the empty-editor watermark uses the simplified </> glyph.
-  WB="${WORK}/src/stable/src/vs/workbench/browser"
-  printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><image width="256" height="256" href="data:image/png;base64,%s"/></svg>\n' \
-    "$(base64 -i "${BRAND}/App/DrewIDE-256.png")" > "${WB}/media/code-icon.svg"
-  cp "${ROOT}"/Branding/workbench/letterpress-*.svg "${WB}/parts/editor/media/"
+  # Icons, installer art, Welcome icon and watermarks — pre-generated by Branding/make-assets.sh
+  # (macOS tools), laid out like src/stable/ so they simply overlay VSCodium's.
+  cp -R "${ROOT}/Branding/generated/." "${WORK}/src/stable/"
 
   step "Adding DrewIDE patches"
   mkdir -p "${WORK}/patches/user"
@@ -89,17 +96,18 @@ if [[ "${MODE}" != "post-only" ]]; then
   ls "${WORK}/patches/user"
 fi
 
+# Environment for VSCodium's scripts (compile step) and VS Code's gulp tasks (Windows installer).
+export APP_NAME="DrewIDE" BINARY_NAME="drewide" ORG_NAME="DrewIDE" GLOBAL_DIRNAME="drewide"
+export ASSETS_REPOSITORY="DrewIDE/DrewIDE" GH_REPO_PATH="DrewIDE/DrewIDE"
+export VSCODE_QUALITY="stable" OS_NAME VSCODE_ARCH
+export CI_BUILD="no" SHOULD_BUILD="yes" SKIP_ASSETS="yes" VSCODE_LATEST="no"
+export DISABLE_UPDATE="yes" SHOULD_BUILD_REH="no" SHOULD_BUILD_REH_WEB="no"
+export VSCODE_SKIP_NODE_VERSION_CHECK="yes" NODE_OPTIONS="--max-old-space-size=8192"
+
 # --- 2. compile (VSCodium build pipeline) -----------------------------------------------------
 if [[ "${MODE}" != "post-only" ]]; then
   step "Building (this takes a while)"
-  export APP_NAME="DrewIDE" BINARY_NAME="drewide" ORG_NAME="DrewIDE" GLOBAL_DIRNAME="drewide"
-  export ASSETS_REPOSITORY="DrewIDE/DrewIDE" GH_REPO_PATH="DrewIDE/DrewIDE"
-  export VSCODE_QUALITY="stable" OS_NAME="osx" VSCODE_ARCH
-  export CI_BUILD="no" SHOULD_BUILD="yes" SKIP_ASSETS="yes" VSCODE_LATEST="no"
-  export DISABLE_UPDATE="yes" SHOULD_BUILD_REH="no" SHOULD_BUILD_REH_WEB="no"
-  export VSCODE_SKIP_NODE_VERSION_CHECK="yes" NODE_OPTIONS="--max-old-space-size=8192"
   export MODE
-
   # VSCodium's scripts expect to be sourced from their own folder without `set -u`/pipefail.
   (
     set +u +o pipefail
@@ -129,7 +137,14 @@ fi
 
 # --- 3. DrewIDE packaging ---------------------------------------------------------------------
 [[ -d "${APP}" ]] || fail "built app not found at ${APP}"
-APPRES="${APP}/Contents/Resources/app"
+if [[ "${OS_NAME}" == "osx" ]]; then
+  APPRES="${APP}/Contents/Resources/app"
+else
+  APPRES="${APP}/resources/app"
+  # Versioned Windows layouts keep resources under <commit>/; follow product.json if so.
+  [[ -d "${APPRES}" ]] || APPRES="$(dirname "$(ls -d "${APP}"/*/resources/app/product.json | head -1)")"
+fi
+[[ -f "${APPRES}/product.json" ]] || fail "app resources not found under ${APP}"
 
 step "Adding DrewIDE Core extension"
 rm -rf "${APPRES}/extensions/drewide-core"
@@ -145,16 +160,36 @@ MAPS_KB=$(find "${APPRES}" -name '*.map' -type f -print0 | xargs -0 du -ck 2>/de
 find "${APPRES}" -name '*.map' -type f -delete
 echo "removed $(( ${MAPS_KB:-0} / 1024 )) MB"
 
-step "Signing (ad-hoc, local use)"
-codesign --force --deep --sign - "${APP}"
-codesign --verify --deep --strict "${APP}"
-
-step "Copying to dist/"
-mkdir -p "${DIST}"
-rm -rf "${DIST}/DrewIDE.app"
-ditto "${APP}" "${DIST}/DrewIDE.app"
-
 VERSION="$(jq -r .version "${APPRES}/package.json")"
-NAME="$(jq -r .nameLong "${APPRES}/product.json")"
-BUNDLE="$(defaults read "${DIST}/DrewIDE.app/Contents/Info.plist" CFBundleIdentifier)"
-step "Done: ${NAME} ${VERSION} (${BUNDLE}) -> ${DIST}/DrewIDE.app"
+mkdir -p "${DIST}"
+
+if [[ "${OS_NAME}" == "osx" ]]; then
+  step "Signing (ad-hoc, local use)"
+  codesign --force --deep --sign - "${APP}"
+  codesign --verify --deep --strict "${APP}"
+
+  step "Copying to dist/"
+  rm -rf "${DIST}/DrewIDE.app"
+  ditto "${APP}" "${DIST}/DrewIDE.app"
+  OUTPUT="${DIST}/DrewIDE.app ($(defaults read "${DIST}/DrewIDE.app/Contents/Info.plist" CFBundleIdentifier))"
+else
+  # The installer packages whatever is in ${APP}, so it runs after the DrewIDE files are added.
+  step "Building Windows installer (per-user, no admin rights needed)"
+  (
+    set +u +o pipefail
+    cd "${WORK}/vscode"
+    npm run gulp "vscode-win32-${VSCODE_ARCH}-inno-updater"
+    npm run gulp "vscode-win32-${VSCODE_ARCH}-user-setup"
+  )
+  SETUP="${WORK}/vscode/.build/win32-${VSCODE_ARCH}/user-setup/VSCodeSetup.exe"
+  [[ -f "${SETUP}" ]] || fail "installer not produced at ${SETUP}"
+
+  step "Copying to dist/"
+  rm -f "${DIST}"/DrewIDE-UserSetup-"${VSCODE_ARCH}"-*.exe
+  cp "${SETUP}" "${DIST}/DrewIDE-UserSetup-${VSCODE_ARCH}-${VERSION}.exe"
+  rm -rf "${DIST}/DrewIDE-win32-${VSCODE_ARCH}"
+  cp -R "${APP}" "${DIST}/DrewIDE-win32-${VSCODE_ARCH}"
+  OUTPUT="${DIST}/DrewIDE-UserSetup-${VSCODE_ARCH}-${VERSION}.exe"
+fi
+
+step "Done: $(jq -r .nameLong "${APPRES}/product.json") ${VERSION} -> ${OUTPUT}"
